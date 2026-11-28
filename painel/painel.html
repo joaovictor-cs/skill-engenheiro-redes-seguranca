@@ -1,0 +1,170 @@
+<!DOCTYPE html>
+<html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Painel de Análise de Rede</title>
+<style>
+:root{--bg:#f4f6f9;--cd:#fff;--tx:#1b2430;--mu:#5d6b7b;--bd:#e1e5ea;--ac:#2563eb;--ok:#16a34a;--wa:#d97706;--er:#dc2626;--hi:#ea580c;--pu:#7c3aed}
+@media(prefers-color-scheme:dark){:root{--bg:#0f141b;--cd:#18202a;--tx:#e6ebf1;--mu:#98a6b5;--bd:#2a3542;--ac:#5b8def;--ok:#34d399;--wa:#fbbf24;--er:#f87171;--hi:#fb923c;--pu:#a78bfa}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--tx);font:14px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+header{padding:16px 20px;border-bottom:1px solid var(--bd);background:var(--cd);display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between}
+h1{font-size:18px;margin:0}h2{font-size:15px;margin:0 0 10px}small,.mu{color:var(--mu)}
+button,select,input{font:inherit;color:var(--tx);background:var(--cd);border:1px solid var(--bd);border-radius:8px;padding:6px 12px}
+button{cursor:pointer}button.p{background:var(--ac);border-color:var(--ac);color:#fff}
+nav{display:flex;gap:6px;padding:10px 20px;flex-wrap:wrap}nav button.on{background:var(--ac);color:#fff;border-color:var(--ac)}
+main{padding:0 20px 40px;max-width:1300px;margin:auto}
+.g{display:grid;gap:12px}.k{grid-template-columns:repeat(auto-fit,minmax(150px,1fr))}.c2{grid-template-columns:repeat(auto-fit,minmax(340px,1fr))}
+.cd{background:var(--cd);border:1px solid var(--bd);border-radius:12px;padding:14px}
+.kv{font-size:24px;font-weight:700}.kl{color:var(--mu);font-size:12px}
+.bar{display:grid;grid-template-columns:130px 1fr 80px;gap:8px;align-items:center;margin:4px 0;font-size:13px}
+.bar i{display:block;height:10px;border-radius:5px;background:var(--ac)}.bar b{font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tw{overflow-x:auto}table{border-collapse:collapse;width:100%;font-size:13px}th,td{text-align:left;padding:6px 8px;border-bottom:1px solid var(--bd);white-space:nowrap}th{color:var(--mu);font-weight:600}
+td.w{white-space:normal;min-width:260px}
+.b{display:inline-block;padding:1px 8px;border-radius:10px;font-size:12px;font-weight:600;background:#8884;color:var(--tx)}
+.b.dns{background:#2563eb33;color:var(--ac)}.b.http,.b.clr{background:#ea580c33;color:var(--hi)}.b.tls{background:#16a34a33;color:var(--ok)}.b.arp{background:#7c3aed33;color:var(--pu)}.b.icmp{background:#d9770633;color:var(--wa)}.b.loc{background:#16a34a33;color:var(--ok)}.b.ext{background:#d9770633;color:var(--wa)}
+.al{border-left:5px solid var(--mu)}.al.Crítica{border-color:var(--er)}.al.Alta{border-color:var(--hi)}.al.Média{border-color:var(--wa)}.al.Baixa{border-color:var(--ac)}
+code{background:#8883;padding:1px 6px;border-radius:5px;font-size:12px;word-break:break-all}
+.dz{border:2px dashed var(--bd);border-radius:14px;padding:40px;text-align:center}.dz.o{border-color:var(--ac)}
+.hide{display:none}
+</style></head><body>
+<header><div><h1>Painel de Análise de Rede</h1><small id="sub">Abra uma captura .pcap/.pcapng. Tudo é processado no seu navegador; nada é enviado.</small></div>
+<div><input type="file" id="f" accept=".pcap,.pcapng,.cap" class="hide"><button class="p" id="bo">Abrir captura</button> <button id="be">Ver exemplo</button> <button id="br" class="hide">Baixar relatório (.md)</button></div></header>
+<nav id="nv" class="hide"></nav>
+<main id="m"><div class="dz" id="dz"><h2>Arraste um arquivo .pcap ou .pcapng aqui</h2><p class="mu">O painel mostra quantos ativos existem na rede, quem fala com quem, o que cada pacote significa em linguagem simples e os alertas de segurança, cada um com o filtro do Wireshark para conferir.</p></div></main>
+<script>
+const $=s=>document.querySelector(s),esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const fB=n=>n>=1e9?(n/1e9).toFixed(2)+' GB':n>=1e6?(n/1e6).toFixed(2)+' MB':n>=1e3?(n/1e3).toFixed(1)+' KB':n+' B';
+const fD=s=>s>=3600?(s/3600).toFixed(1)+' h':s>=60?(s/60).toFixed(1)+' min':s.toFixed(1)+' s';
+const SERV={20:'FTP-DATA',21:'FTP',22:'SSH',23:'Telnet',25:'SMTP',53:'DNS',67:'DHCP',68:'DHCP',80:'HTTP',110:'POP3',123:'NTP',137:'NetBIOS',138:'NetBIOS',139:'SMB',143:'IMAP',161:'SNMP',443:'TLS',445:'SMB',993:'IMAPS',995:'POP3S',1900:'SSDP',3306:'MySQL',3389:'RDP',5353:'mDNS',8080:'HTTP'};
+const CLEAR=new Set(['FTP','FTP-DATA','Telnet','HTTP','POP3','IMAP','SMTP','SNMP']);
+const SEV=['Crítica','Alta','Média','Baixa','Informativa'];
+let S,tab='geral',pg=0,pf='',pq='';
+function reset(){S={pk:[],hosts:new Map(),protos:new Map(),convs:new Map(),ports:new Map(),dns:new Map(),syn:new Map(),arp:new Map(),macs:new Set(),al:new Map(),ts:[],t0:null,t1:0,n:0,bytes:0,nx:0,name:''}}
+const mac=(u,o)=>[...u.subarray(o,o+6)].map(x=>x.toString(16).padStart(2,'0')).join(':');
+const ip4=(u,o)=>u[o]+'.'+u[o+1]+'.'+u[o+2]+'.'+u[o+3];
+const ip6=(u,o)=>{let g=[];for(let i=0;i<8;i++)g.push((u[o+2*i]<<8|u[o+2*i+1]).toString(16));return g.join(':').replace(/(^|:)(0(:|$)){2,}/,'::')};
+function kind(ip){if(ip.includes(':'))return /^ff|^::$/.test(ip)?'multi':/^(fe80|fc|fd)/.test(ip)?'local':'ext';
+ const a=ip.split('.').map(Number);if(ip==='0.0.0.0'||a[0]>=224||a[3]===255)return'multi';
+ return(a[0]===10||a[0]===127||(a[0]===172&&a[1]>=16&&a[1]<=31)||(a[0]===192&&a[1]===168)||(a[0]===169&&a[1]===254))?'local':'ext'}
+function dec(dv,u,o,cl,ol,t,lt,n){const p={n,t,len:ol},end=o+cl;let et,off=o;
+ if(lt===1){if(cl<14)return p;p.dmac=mac(u,o);p.smac=mac(u,o+6);et=dv.getUint16(o+12);off=o+14;while((et===0x8100||et===0x88a8)&&off+4<=end){et=dv.getUint16(off+2);off+=4}}
+ else if(lt===113){et=dv.getUint16(o+14);off=o+16}else if(lt===101||lt===228){et=(u[o]>>4)===6?0x86dd:0x0800}
+ else{p.proto='Outro';p.info='Tipo de enlace não suportado';return p}
+ if(et===0x0806&&off+28<=end){p.l='arp';p.op=dv.getUint16(off+6);p.smac=mac(u,off+8);p.src=ip4(u,off+14);p.tmac=mac(u,off+18);p.dst=ip4(u,off+24);return p}
+ let pr,l4;
+ if(et===0x0800&&off+20<=end){pr=u[off+9];p.src=ip4(u,off+12);p.dst=ip4(u,off+16);l4=off+(u[off]&15)*4}
+ else if(et===0x86dd&&off+40<=end){pr=u[off+6];p.src=ip6(u,off+8);p.dst=ip6(u,off+24);l4=off+40}
+ else{p.proto='L2 0x'+(et||0).toString(16);p.info='Protocolo não analisado neste painel';return p}
+ if(pr===6&&l4+20<=end){p.l='tcp';p.sp=dv.getUint16(l4);p.dp=dv.getUint16(l4+2);p.fl=u[l4+13];const h=l4+(u[l4+12]>>4)*4;p.pl=u.subarray(Math.min(h,end),Math.min(end,h+300))}
+ else if(pr===17&&l4+8<=end){p.l='udp';p.sp=dv.getUint16(l4);p.dp=dv.getUint16(l4+2);p.pl=u.subarray(l4+8,Math.min(end,l4+308))}
+ else if(pr===1||pr===58){p.l='icmp';p.ty=u[l4];p.v6=pr===58}else{p.l='ip';p.pn=pr}
+ return p}
+function add(dv,u,o,cl,ol,t,lt,n){ingest(dec(dv,u,o,cl,ol,t,lt,n))}
+function parse(buf){const dv=new DataView(buf),u=new Uint8Array(buf),m=dv.getUint32(0,false);
+ if(m===0x0a0d0d0a){const le=dv.getUint32(8,true)===0x1a2b3c4d,ifs=[];let o=0,n=0;
+  while(o+12<=buf.byteLength){const ty=dv.getUint32(o,le),bl=dv.getUint32(o+4,le);if(bl<12||o+bl>buf.byteLength)break;
+   if(ty===1){const lt=dv.getUint16(o+8,le);let res=1e6,q=o+16;while(q+4<=o+bl-4){const c=dv.getUint16(q,le),l=dv.getUint16(q+2,le);if(c===0)break;if(c===9){const v=u[q+4];res=v&128?Math.pow(2,v&127):Math.pow(10,v)}q+=4+((l+3)&~3)}ifs.push({lt,res})}
+   else if(ty===6){const i=ifs[dv.getUint32(o+8,le)]||ifs[0]||{lt:1,res:1e6};add(dv,u,o+28,dv.getUint32(o+20,le),dv.getUint32(o+24,le),(dv.getUint32(o+12,le)*4294967296+dv.getUint32(o+16,le))/i.res,i.lt,++n)}
+   else if(ty===3){const i=ifs[0]||{lt:1},ol=dv.getUint32(o+8,le);add(dv,u,o+12,Math.min(ol,bl-16),ol,n,i.lt,++n)}
+   o+=bl}return}
+ let le,ns=false;if(m===0xa1b2c3d4)le=false;else if(m===0xd4c3b2a1)le=true;else if(m===0xa1b23c4d){le=false;ns=true}else if(m===0x4d3cb2a1){le=true;ns=true}else throw new Error('Formato não reconhecido. Use .pcap ou .pcapng.');
+ const lt=dv.getUint32(20,le)&0xffff;let o=24,n=0;
+ while(o+16<=buf.byteLength){const s=dv.getUint32(o,le),f=dv.getUint32(o+4,le),cl=dv.getUint32(o+8,le),ol=dv.getUint32(o+12,le);o+=16;if(o+cl>buf.byteLength)break;add(dv,u,o,cl,ol,s+f/(ns?1e9:1e6),lt,++n);o+=cl}}
+function host(ip,mc,t){let h=S.hosts.get(ip);if(!h){h={ip,macs:new Set(),pk:0,by:0,tx:0,rx:0,pr:new Set(),sv:new Set(),peers:new Set(),loc:kind(ip)};S.hosts.set(ip,h)}if(mc&&mc!=='ff:ff:ff:ff:ff:ff')h.macs.add(mc);return h}
+function alert(key,sev,tp,ti,ds,fl,mi,n){const a=S.al.get(key);if(a){a.c++;return}S.al.set(key,{sev,tp,ti,ds,fl,mi,n,c:1})}
+const mask=s=>s.slice(0,2)+'***';
+function qname(b,o){const s=[];let i=o;while(i<b.length&&b[i]&&s.length<30){const l=b[i];if(l>63)break;s.push(String.fromCharCode(...b.subarray(i+1,i+1+l)));i+=l+1}return s.join('.')}
+function classify(p){const pl=p.pl||new Uint8Array(0),tx=[...pl].map(c=>(c>31&&c<127)||c==10||c==13?String.fromCharCode(c):'.').join('');
+ if(p.l==='arp'){p.proto='ARP';if(p.op===1)p.info=`Quem tem o IP ${p.dst}? ${p.src} está perguntando na rede local.`;else{p.info=`O IP ${p.src} está no MAC ${p.smac}.`;let s=S.arp.get(p.src);if(!s)S.arp.set(p.src,s=new Set());s.add(p.smac)}return}
+ if(p.l==='icmp'){p.proto=p.v6?'ICMPv6':'ICMP';p.info=p.ty===8&&!p.v6?'Ping: testando se o destino responde.':p.ty===0&&!p.v6?'Resposta de ping: o destino está ativo.':p.ty===3&&!p.v6?'Destino inalcançável: o pacote não chegou.':p.ty===11&&!p.v6?'Tempo excedido (comum em traceroute).':'Mensagem de controle ICMP (tipo '+p.ty+').';return}
+ if(p.l==='ip'){p.proto='IP/'+p.pn;p.info='Protocolo IP número '+p.pn;return}
+ if(!p.l)return;
+ const svc=SERV[p.dp]||SERV[p.sp],port=SERV[p.dp]?p.dp:p.sp,tcp=p.l==='tcp';p.proto=svc||p.l.toUpperCase();
+ if(p.dp===53||p.sp===53){if(pl.length>12&&!tcp){const fl=pl[2]<<8|pl[3],qr=fl>>15,rc=fl&15,nm=qname(pl,12);p.proto='DNS';
+   if(!qr){p.info=`Pergunta DNS: qual é o IP de ${nm}?`;S.dns.set(nm,(S.dns.get(nm)||0)+1);if(nm.length>60)alert('dnst','Média','HIPÓTESE','Possível tunelamento DNS','Nome de consulta muito longo: '+nm.slice(0,40)+'... (pode indicar dados escondidos em DNS).','dns.qry.name.len > 60','Inspecione o domínio, bloqueie-o no DNS e verifique o host de origem.',p.n)}
+   else if(rc===3){p.info=`Resposta DNS: o domínio ${nm} não existe (NXDOMAIN).`;S.nx++}else p.info=`Resposta DNS para ${nm}.`;return}}
+ if(tcp){const f=p.fl,syn=f&2,ack=f&16;
+  if(syn&&!ack){let a=S.syn.get(p.src);if(!a)S.syn.set(p.src,a=new Map());let s=a.get(p.dst);if(!s)a.set(p.dst,s=new Set());s.add(p.dp);const k=(svc||'?')+'/'+p.dp;S.ports.set(k,(S.ports.get(k)||0)+1);
+   p.info=`Pedido de conexão (SYN): ${p.src} quer falar com ${p.dst} na porta ${p.dp}${svc?' ('+svc+')':''}.`;return}
+  if(syn&&ack){host(p.src).sv.add(p.sp);p.info=`O servidor ${p.src} aceitou a conexão (SYN/ACK) na porta ${p.sp}.`;return}
+  if(f&4){p.info='Conexão recusada ou encerrada de forma abrupta (RST).';return}
+  if(f&1){p.info='Encerrando a conexão normalmente (FIN).';return}
+  if(pl.length>10&&pl[0]===0x16&&pl[1]===3){p.proto='TLS';if(pl[5]===1){const v=pl[9]<<8|pl[10];p.info='Início de conexão segura (TLS ClientHello).';if(v<0x0303)alert('tls'+p.src,'Alta','FATO','Versão antiga de TLS/SSL em uso',`${p.src} oferece uma versão de TLS anterior à 1.2, considerada insegura.`,'tls.handshake.type == 1 && tls.handshake.version < 0x0303','Desative SSLv3/TLS 1.0/1.1 e exija TLS 1.2 ou superior.',p.n)}else p.info='Dados protegidos por TLS (conteúdo cifrado).';return}
+  const rq=tx.match(/^(GET|POST|PUT|DELETE|HEAD|OPTIONS) (\S+) HTTP/),rs=tx.match(/^HTTP\/\d\.\d (\d+[^\r\n]*)/);
+  if(rq){p.proto='HTTP';p.info=`Requisição HTTP sem criptografia: ${rq[1]} ${rq[2]}`;alert('clrHTTP','Média','FATO','Protocolo sem criptografia em uso: HTTP','Há tráfego HTTP em texto claro, que pode ser lido por quem estiver na rede.',`tcp.port == ${port}`,'Migre para HTTPS.',p.n);if(rq[1]==='POST'){const m=tx.match(/(pass(?:word)?|senha|pwd)=([^&\s]+)/i);if(m)alert('cr'+p.src+p.dst,'Crítica','FATO','Senha enviada em texto claro (HTTP POST)',`${p.src} enviou o campo "${m[1]}" (valor ${mask(m[2])}) para ${p.dst} sem criptografia.`,`http.request.method == "POST" && ip.dst == ${p.dst}`,'Use HTTPS em toda a aplicação e redirecione o HTTP para HTTPS.',p.n)}
+   const ba=tx.match(/Authorization: Basic (\S+)/i);if(ba)alert('ba'+p.src+p.dst,'Crítica','FATO','Credencial Basic Auth em texto claro',`${p.src} enviou credenciais Basic (base64, facilmente reversível) para ${p.dst}.`,'http.authorization','Troque para HTTPS e evite Basic Auth sem TLS.',p.n);return}
+  if(rs){p.proto='HTTP';p.info='Resposta HTTP: '+rs[1];return}
+  if(pl.length){const u=tx.match(/^USER (\S+)/m),pw=tx.match(/^PASS (\S+)/m);
+   if((svc==='FTP'||svc==='POP3')&&(u||pw)){p.info=u?`Login ${svc}: usuário ${u[1]} informado em texto claro.`:`Login ${svc}: senha ${mask(pw[1])} enviada em texto claro.`;alert('cr'+svc+p.src+p.dst,'Crítica','FATO',`Credenciais de ${svc} em texto claro`,`${p.src} fez login em ${p.dst} sem criptografia (usuário/senha visíveis na rede).`,svc==='FTP'?'ftp.request.command == "USER" || ftp.request.command == "PASS"':'pop.request.command == "USER" || pop.request.command == "PASS"',`Substitua por ${svc==='FTP'?'SFTP/FTPS':'POP3S/IMAPS'}.`,p.n);return}
+   p.info=`Transferência de dados${svc?' ('+svc+')':''}: ${pl.length>=300?'300+':pl.length} bytes ou mais de conteúdo.`;
+   if(CLEAR.has(svc))alert('clr'+svc,'Média','FATO',`Protocolo sem criptografia em uso: ${svc}`,`Há tráfego ${svc} em texto claro, que pode ser lido por quem estiver na rede.`,`tcp.port == ${port}`,'Migre para a versão segura (HTTPS, SFTP, SSH, IMAPS...).',p.n)}
+  else p.info='Confirmação de recebimento (ACK).';return}
+ p.info=`Datagrama UDP${svc?' ('+svc+')':''}: ${p.src}:${p.sp} → ${p.dst}:${p.dp}.`}
+function ingest(p){S.n++;S.bytes+=p.len;if(S.t0===null)S.t0=p.t;S.t1=p.t;S.ts.push(p.t);
+ if(p.smac&&p.smac!=='ff:ff:ff:ff:ff:ff')S.macs.add(p.smac);
+ if(p.src){const a=host(p.src,p.smac),b=host(p.dst,p.l==='arp'?null:p.dmac);a.pk++;a.by+=p.len;a.tx++;b.pk++;b.by+=p.len;b.rx++;a.peers.add(p.dst);b.peers.add(p.src);
+  const k=[p.src,p.dst].sort().join(' ↔ '),c=S.convs.get(k)||{pk:0,by:0};c.pk++;c.by+=p.len;S.convs.set(k,c)}
+ classify(p);if(p.src){S.hosts.get(p.src).pr.add(p.proto);S.hosts.get(p.dst).pr.add(p.proto)}
+ const pr=S.protos.get(p.proto||'Outro')||{pk:0,by:0};pr.pk++;pr.by+=p.len;S.protos.set(p.proto||'Outro',pr);
+ if(S.pk.length<100000)S.pk.push(p)}
+function finalize(){for(const[s,m]of S.syn)for(const[d,ps]of m)if(ps.size>=15)alert('scan'+s+d,'Alta','HIPÓTESE','Possível varredura de portas (port scan)',`${s} enviou SYN para ${ps.size} portas diferentes de ${d}. Pode ser auditoria interna ou reconhecimento malicioso.`,`ip.src == ${s} && ip.dst == ${d} && tcp.flags.syn == 1 && tcp.flags.ack == 0`,'Restrinja portas expostas, use firewall/IDS e confirme se o scan foi autorizado.',0);
+ for(const[ip,m]of S.arp)if(m.size>1)alert('arp'+ip,'Alta','HIPÓTESE','Possível ARP spoofing',`O IP ${ip} foi anunciado por ${m.size} MACs diferentes (${[...m].join(', ')}). Pode ser falha de configuração ou ataque man-in-the-middle.`,`arp.src.proto_ipv4 == ${ip}`,'Ative Dynamic ARP Inspection / port security e confira qual MAC é legítimo.',0);
+ if(S.nx>=20)alert('nx','Baixa','HIPÓTESE','Muitas consultas DNS para domínios inexistentes',`${S.nx} respostas NXDOMAIN. Pode indicar malware (DGA) ou erro de configuração.`,'dns.flags.rcode == 3','Investigue o host que gera as consultas.',0);
+ for(const[ip,m]of S.arp){const h=S.hosts.get(ip);if(h)m.forEach(x=>h.macs.add(x))}}
+const assets=()=>[...S.hosts.values()].filter(h=>h.loc!=='multi');
+const role=(h,n)=>h.sv.size?'Serviço: '+[...h.sv].slice(0,3).map(p=>SERV[p]||p).join(', '):(h.loc==='local'&&h.peers.size>=Math.max(5,n*.6)?'Possível gateway/roteador':'Cliente');
+const cat=p=>({DNS:'dns',mDNS:'dns',HTTP:'http',TLS:'tls',ARP:'arp',ICMP:'icmp',ICMPv6:'icmp',FTP:'clr',Telnet:'clr',POP3:'clr',IMAP:'clr',SMTP:'clr'}[p]||'');
+const bars=(rows,fm)=>{const mx=Math.max(1,...rows.map(r=>r[1]));return rows.map(r=>`<div class="bar"><b title="${esc(r[0])}">${esc(r[0])}</b><i style="width:${Math.max(2,r[1]/mx*100)}%"></i><span class="mu">${fm?fm(r[1]):r[1]}</span></div>`).join('')||'<p class="mu">Sem dados.</p>'};
+const sorted=(m,f)=>[...m].sort((a,b)=>f(b[1])-f(a[1]));
+function timeline(){const N=60,c=new Array(N).fill(0),d=(S.t1-S.t0)||1;S.ts.forEach(t=>c[Math.min(N-1,Math.floor((t-S.t0)/d*N))]++);const mx=Math.max(...c)||1;
+ return `<svg viewBox="0 0 600 90" width="100%" role="img" aria-label="Pacotes ao longo do tempo">${c.map((v,i)=>`<rect x="${i*10}" y="${80-v/mx*76}" width="8" height="${v/mx*76}" rx="2" fill="var(--ac)"/>`).join('')}</svg><small class="mu">Cada barra = ${fD(d/N)} de captura. Pico: ${mx} pacotes.</small>`}
+function alerts(){return[...S.al.values()].sort((a,b)=>SEV.indexOf(a.sev)-SEV.indexOf(b.sev))}
+const cp=t=>`<button data-c="${esc(t)}">Copiar</button>`;
+const tsh=f=>`tshark -r ${S.name||'captura.pcap'} -Y "${f}"`;
+function vGeral(){const A=assets(),L=A.filter(h=>h.loc==='local').length,al=alerts(),cr=al.filter(a=>a.sev==='Crítica'||a.sev==='Alta').length,d=S.t1-S.t0;
+ const K=[['Pacotes',S.n.toLocaleString('pt-BR')],['Volume',fB(S.bytes)],['Duração',fD(d)],['Ativos na rede',A.length],['Ativos locais',L],['Ativos externos',A.length-L],['MACs distintos',S.macs.size],['Conversas',S.convs.size],['Alertas',al.length+(cr?' ('+cr+' graves)':'')]];
+ const tt=sorted(new Map(A.map(h=>[h.ip,h.by])),x=>x).slice(0,8);
+ return `<div class="cd"><h2>Resumo em linguagem simples</h2><p>Esta captura tem <b>${S.n.toLocaleString('pt-BR')} pacotes</b> em ${fD(d)}. Foram encontrados <b>${A.length} ativos</b> (${L} na rede local e ${A.length-L} externos) em ${S.convs.size} conversas. ${al.length?`O painel levantou <b>${al.length} alerta(s)</b>${cr?`, sendo ${cr} de severidade crítica/alta`:''}. Veja a aba Alertas.`:'Nenhum alerta automático foi levantado; isso não prova que a rede está segura.'}</p></div>
+ <div class="g k" style="margin:12px 0">${K.map(k=>`<div class="cd"><div class="kv">${k[1]}</div><div class="kl">${k[0]}</div></div>`).join('')}</div>
+ <div class="g c2"><div class="cd"><h2>Pacotes ao longo do tempo</h2>${timeline()}</div>
+ <div class="cd"><h2>Protocolos (pacotes)</h2>${bars(sorted(S.protos,x=>x.pk).slice(0,10).map(([k,v])=>[k,v.pk]))}</div>
+ <div class="cd"><h2>Ativos que mais trafegaram</h2>${bars(tt,fB)}</div>
+ <div class="cd"><h2>Conversas mais pesadas</h2>${bars(sorted(S.convs,x=>x.by).slice(0,8).map(([k,v])=>[k,v.by]),fB)}</div>
+ <div class="cd"><h2>Serviços mais acessados</h2>${bars(sorted(S.ports,x=>x).slice(0,8))}</div>
+ <div class="cd"><h2>Domínios mais consultados</h2>${bars(sorted(S.dns,x=>x).slice(0,8))}</div></div>`}
+function vAtivos(q=''){const A=assets().filter(h=>!q||(h.ip+[...h.macs].join()).includes(q)).sort((a,b)=>b.pk-a.pk),n=assets().length;
+ return `<div class="cd"><h2>${n} ativos encontrados</h2><p class="mu">Ativo = endereço IP que enviou ou recebeu pacotes (multicast e broadcast não contam).</p><input id="aq" placeholder="Buscar IP ou MAC" value="${esc(q)}"><div class="tw"><table><tr><th>IP</th><th>Tipo</th><th>Função provável</th><th>MAC</th><th>Pacotes</th><th>Volume</th><th>Env./Rec.</th><th>Pares</th><th>Protocolos</th><th></th></tr>
+ ${A.map(h=>`<tr><td><b>${esc(h.ip)}</b></td><td><span class="b ${h.loc==='local'?'loc':'ext'}">${h.loc==='local'?'Local':'Externo'}</span></td><td>${esc(role(h,n))}</td><td>${esc([...h.macs].join(', ')||'-')}</td><td>${h.pk}</td><td>${fB(h.by)}</td><td>${h.tx}/${h.rx}</td><td>${h.peers.size}</td><td class="w">${[...h.pr].slice(0,6).map(x=>`<span class="b ${cat(x)}">${esc(x)}</span>`).join(' ')}</td><td>${cp('ip.addr == '+h.ip)}</td></tr>`).join('')}</table></div></div>`}
+function vPacotes(){const L=S.pk.filter(p=>(!pf||p.proto===pf)&&(!pq||(p.src+' '+p.dst+' '+p.info).toLowerCase().includes(pq))),T=Math.max(1,Math.ceil(L.length/100));pg=Math.min(pg,T-1);
+ return `<div class="cd"><h2>Pacotes explicados</h2><p class="mu">A coluna "O que significa" traduz cada pacote. Use o botão para copiar o filtro e achar o frame no Wireshark.</p>
+ <select id="pf"><option value="">Todos os protocolos</option>${[...S.protos.keys()].sort().map(k=>`<option ${k===pf?'selected':''}>${esc(k)}</option>`).join('')}</select> <input id="pq" placeholder="Buscar IP ou texto" value="${esc(pq)}"> <button id="pp">←</button> <span>${pg+1}/${T} (${L.length.toLocaleString('pt-BR')} pacotes)</span> <button id="pn">→</button>
+ <div class="tw"><table><tr><th>Nº</th><th>Tempo</th><th>Origem</th><th>Destino</th><th>Protocolo</th><th>Bytes</th><th>O que significa</th><th></th></tr>
+ ${L.slice(pg*100,pg*100+100).map(p=>`<tr><td>${p.n}</td><td>${(p.t-S.t0).toFixed(3)}s</td><td>${esc(p.src||p.smac||'-')}${p.sp?':'+p.sp:''}</td><td>${esc(p.dst||p.dmac||'-')}${p.dp?':'+p.dp:''}</td><td><span class="b ${cat(p.proto)}">${esc(p.proto||'-')}</span></td><td>${p.len}</td><td class="w">${esc(p.info||'')}</td><td>${cp('frame.number == '+p.n)}</td></tr>`).join('')}</table></div></div>`}
+function vAlertas(){const al=alerts();return `<div class="cd"><h2>Alertas de segurança (${al.length})</h2><p class="mu"><b>FATO</b> = comprovado nos pacotes. <b>HIPÓTESE</b> = suspeita que precisa de confirmação. Confira sempre no Wireshark com o filtro indicado.</p></div>`+(al.length?al.map(a=>`<div class="cd al ${a.sev}" style="margin-top:10px"><h2>[${a.sev}] [${a.tp}] ${esc(a.ti)}</h2><p>${esc(a.ds)} <span class="mu">(${a.c} ocorrência(s)${a.n?', 1º no frame '+a.n:''})</span></p><p><b>Filtro Wireshark:</b> <code>${esc(a.fl)}</code> ${cp(a.fl)}<br><b>Comando tshark:</b> <code>${esc(tsh(a.fl))}</code> ${cp(tsh(a.fl))}</p><p><b>Mitigação:</b> ${esc(a.mi)}</p></div>`).join(''):'<div class="cd" style="margin-top:10px">Nenhum alerta automático. O painel verifica credenciais em texto claro, protocolos sem criptografia, TLS antigo, port scan, ARP spoofing e DNS suspeito; tráfego cifrado não pode ser inspecionado.</div>')}
+function report(){const A=assets();return `# Relatório de Análise de Captura\n\n**Arquivo:** ${S.name}\n\n## 1. Resumo\n- Pacotes: ${S.n}\n- Volume: ${fB(S.bytes)}\n- Duração: ${fD(S.t1-S.t0)}\n- Ativos: ${A.length} (${A.filter(h=>h.loc==='local').length} locais)\n\n## 2. Ativos\n| IP | Tipo | Função | MAC | Pacotes |\n|---|---|---|---|---|\n${A.map(h=>`| ${h.ip} | ${h.loc} | ${role(h,A.length)} | ${[...h.macs].join(', ')} | ${h.pk} |`).join('\n')}\n\n## 3. Alertas\n${alerts().map(a=>`### [${a.sev}] [${a.tp}] ${a.ti}\n- ${a.ds}\n- Filtro Wireshark: \`${a.fl}\`\n- tshark: \`${tsh(a.fl)}\`\n- Mitigação: ${a.mi}\n`).join('\n')||'Nenhum alerta.'}\n\n## 4. Limitações\nAnálise automática por heurísticas; tráfego cifrado não é inspecionado. Valide no Wireshark.\n`}
+function render(){const nv=$('#nv');nv.classList.remove('hide');$('#br').classList.remove('hide');$('#sub').textContent=`${S.name} · ${S.n.toLocaleString('pt-BR')} pacotes`;
+ nv.innerHTML=[['geral','Visão geral'],['ativos','Ativos'],['pacotes','Pacotes'],['alertas','Alertas ('+S.al.size+')']].map(t=>`<button data-t="${t[0]}" class="${tab===t[0]?'on':''}">${t[1]}</button>`).join('');
+ $('#m').innerHTML={geral:vGeral,ativos:()=>vAtivos(),pacotes:vPacotes,alertas:vAlertas}[tab]();
+ const aq=$('#aq');if(aq)aq.oninput=e=>{$('#m').innerHTML=vAtivos(e.target.value);const x=$('#aq');x.focus();x.setSelectionRange(99,99);x.oninput=aq.oninput};
+ const f=$('#pf');if(f){f.onchange=e=>{pf=e.target.value;pg=0;render()};$('#pq').onchange=e=>{pq=e.target.value.toLowerCase();pg=0;render()};$('#pp').onclick=()=>{pg=Math.max(0,pg-1);render()};$('#pn').onclick=()=>{pg++;render()}}}
+function sample(){reset();S.name='exemplo-didatico.pcap';let t=1.7e9,n=0;const E=new TextEncoder(),M=i=>'aa:bb:cc:00:00:'+i.toString(16).padStart(2,'0');
+ const P=(s,d,l,sp,dp,fl,pl,len,sm,dm)=>{t+=.1;const b=typeof pl==='string'?E.encode(pl):pl||new Uint8Array(0);ingest({n:++n,t,len:len||60+b.length,src:s,dst:d,smac:sm||M(+s.split('.')[3]),dmac:dm||M(+d.split('.')[3]),l,sp,dp,fl,pl:b})};
+ const dn=(nm,r,rc)=>{const a=[0x12,0x34,r?0x81|(0):1,r?0x80|rc:0,0,1,0,r?1:0,0,0,0,0];nm.split('.').forEach(x=>{a.push(x.length,...E.encode(x))});a.push(0,0,1,0,1);return Uint8Array.from(a)};
+ const H='192.168.1.',S1=H+'10',S2=H+'11',S3=H+'12',GW=H+'1',SV=H+'20',SC=H+'66';
+ for(const c of[S1,S2,S3]){P(c,GW,'udp',5000,53,0,dn('www.exemplo.com',0));P(GW,c,'udp',53,5000,0,dn('www.exemplo.com',1,0))}
+ P(S1,GW,'udp',5001,53,0,dn('a3f9c1d2e4b5a6f7a3f9c1d2e4b5a6f7.a3f9c1d2e4b5a6f7a3f9c1d2e4b5a6f7.malicioso.xyz',0));
+ const X='142.250.78.14';P(S1,X,'tcp',40000,443,2);P(X,S1,'tcp',443,40000,18);P(S1,X,'tcp',40000,443,16);P(S1,X,'tcp',40000,443,24,Uint8Array.from([0x16,3,1,0,50,1,0,0,46,3,1,0,0]));
+ for(let i=0;i<60;i++){P(X,S1,'tcp',443,40000,24,Uint8Array.from([0x17,3,3,0,9,1,2,3]),1400)}
+ P(S2,SV,'tcp',41000,80,2);P(SV,S2,'tcp',80,41000,18);P(S2,SV,'tcp',41000,80,24,'GET /login HTTP/1.1\r\nHost: sistema.local\r\n\r\n');P(SV,S2,'tcp',80,41000,24,'HTTP/1.1 200 OK\r\n');P(S2,SV,'tcp',41000,80,24,'POST /login HTTP/1.1\r\n\r\nusuario=ana&senha=segredo123');
+ P(S3,SV,'tcp',42000,21,2);P(SV,S3,'tcp',21,42000,18);P(S3,SV,'tcp',42000,21,24,'USER admin\r\n');P(S3,SV,'tcp',42000,21,24,'PASS 12345\r\n');
+ for(let p=1;p<=40;p++){P(SC,SV,'tcp',50000+p,p,2);if(p%10===0)P(SV,SC,'tcp',p,50000+p,20)}
+ P(S1,'8.8.8.8','icmp');
+ P(GW,S1,'arp',0,0,0,null,42,M(1),M(10));S.pk[S.pk.length-1].l='arp';
+ const ar=(m)=>ingest({n:++n,t:t+=.1,len:42,l:'arp',op:2,src:GW,dst:S1,smac:m,tmac:M(10),dmac:M(10)});ar(M(1));ar(M(66));
+ finalize()}
+function load(file){file.arrayBuffer().then(b=>{reset();S.name=file.name;try{parse(b);finalize();tab='geral';pg=0;pf='';pq='';render()}catch(e){$('#m').innerHTML='<div class="cd"><b>Erro:</b> '+esc(e.message)+'</div>'}})}
+$('#bo').onclick=()=>$('#f').click();$('#f').onchange=e=>e.target.files[0]&&load(e.target.files[0]);
+$('#be').onclick=()=>{sample();tab='geral';render()};
+$('#br').onclick=()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([report()],{type:'text/markdown'}));a.download='relatorio-'+S.name+'.md';a.click()};
+document.addEventListener('click',e=>{const t=e.target.dataset;if(t&&t.t){tab=t.t;render()}if(t&&t.c){navigator.clipboard&&navigator.clipboard.writeText(t.c);e.target.textContent='Copiado'}});
+const dz=$('#dz');['dragover','dragenter'].forEach(v=>document.addEventListener(v,e=>{e.preventDefault();dz&&dz.classList.add('o')}));
+document.addEventListener('drop',e=>{e.preventDefault();e.dataTransfer.files[0]&&load(e.dataTransfer.files[0])});
+</script></body></html>

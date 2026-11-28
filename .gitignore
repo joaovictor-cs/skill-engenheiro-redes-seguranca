@@ -1,0 +1,9 @@
+# Capturas de rede podem conter dados sensíveis
+*.pcap
+*.pcapng
+*.cap
+
+# Sistema
+.DS_Store
+Thumbs.db
+__pycache__/
